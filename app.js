@@ -4,60 +4,76 @@ const AI_ENDPOINT = 'https://uy3l6suz07.execute-api.us-east-1.amazonaws.com/ai';
 const IMAGE_ENDPOINT = 'https://6kwpxgbgkc.execute-api.us-east-1.amazonaws.com/image';
 const SLUG = 'cryptid-sighting-report';
 
-// ─── Seeded hash for deterministic results ────────────────────────────────────
+// ─── Seeded hash for deterministic case numbers ───────────────────────────────
 function hash(str) {
   let h = 0;
   for (let i = 0; i < str.length; i++) h = (Math.imul(31, h) + str.charCodeAt(i)) | 0;
   return Math.abs(h);
 }
 
-// ─── Deterministic species lookup ────────────────────────────────────────────
-const SPECIES_TABLE = [
-  { name: 'Vorthulax Obscurus', threat: 'LEVEL III — MODERATE', clearance: 'EYES ONLY' },
-  { name: 'Fenorac Pallidus', threat: 'LEVEL I — PASSIVE', clearance: 'UNCLASSIFIED' },
-  { name: 'Grumach Silvestris', threat: 'LEVEL IV — ELEVATED', clearance: 'SECRET' },
-  { name: 'Umbranid Stellae', threat: 'LEVEL II — LOW', clearance: 'UNCLASSIFIED' },
-  { name: 'Hollowmaw Crepusculi', threat: 'LEVEL V — CRITICAL', clearance: 'TOP SECRET' },
-  { name: 'Splatnir Fenestrum', threat: 'LEVEL I — PASSIVE', clearance: 'UNCLASSIFIED' },
-  { name: 'Cralvex Limnosus', threat: 'LEVEL III — MODERATE', clearance: 'EYES ONLY' },
-  { name: 'Duskrender Ignoti', threat: 'LEVEL IV — ELEVATED', clearance: 'SECRET' },
-  { name: 'Thornback Vacuus', threat: 'LEVEL II — LOW', clearance: 'UNCLASSIFIED' },
-  { name: 'Morven Glaucus', threat: 'LEVEL V — CRITICAL', clearance: 'TOP SECRET' },
-  { name: 'Pallid Lurcher', threat: 'LEVEL III — MODERATE', clearance: 'EYES ONLY' },
-  { name: 'Nocturid Vespera', threat: 'LEVEL I — PASSIVE', clearance: 'UNCLASSIFIED' },
-];
+// ─── AI classification ────────────────────────────────────────────────────────
+// Returns { speciesName, threatLevel, clearance, behavioralNotes }
+async function classifySighting(inputs) {
+  const messages = [
+    {
+      role: 'system',
+      content: `You are the automated classification system of the Bureau of Anomalous Fauna, a secret government agency. A witness has filed a sighting report in their own words. Your job is to issue a formal cryptid classification based specifically on what they described.
 
-// Deterministic behavioral fallbacks keyed by species name
-const BEHAVIORAL_FALLBACKS = {
-  'Vorthulax Obscurus': 'Entity documented in 14 prior field reports. Exhibits mild territorial behavior near water sources. Does not approach first. Standard protocol: maintain 40-meter distance and file within 48 hours.',
-  'Fenorac Pallidus': 'Passive classification. No recorded hostile incidents. Appears attracted to ambient light sources between 2200 and 0300 hours. Field agents are advised not to photograph directly.',
-  'Grumach Silvestris': 'Elevated designation due to prior property damage incidents. Entity does not pursue but has been observed mimicking ambient sounds to disorient witnesses. Do not engage vocally.',
-  'Umbranid Stellae': 'Low threat profile. Believed to be a transitional-stage specimen of the Umbranid genus. Exhibits luminescent dorsal patterning visible only under infrared observation. Safe to observe at distance.',
-  'Hollowmaw Crepusculi': 'Critical classification. Bureau maintains active monitoring protocol for all confirmed Hollowmaw sightings. Witness advised to vacate the area immediately and not return within 72 hours. Field response team has been notified.',
-  'Splatnir Fenestrum': 'Passive but easily startled. Three prior witnesses reported auditory disturbances lasting up to six hours following visual contact. Carry no reflective materials when returning to the sighting area.',
-  'Cralvex Limnosus': 'Aquatically adapted specimen. Known to surface only during specific atmospheric pressure conditions. Not considered directly threatening, however proximity to water during confirmed sightings is discouraged.',
-  'Duskrender Ignoti': 'Rare genus. Only eleven confirmed sightings in Bureau history. Entity appears to shift apparent size depending on viewing angle. Elevated classification is precautionary. Full behavioral profile is still being developed.',
-  'Thornback Vacuus': 'Low threat. Exhibits a distinctive defensive posture when observed: full stillness for up to 90 seconds before retreating. Some witnesses report a faint sulphuric odor. This is considered normal for the species.',
-  'Morven Glaucus': 'Critical classification. All Morven sightings are cross-referenced with atmospheric event data. If sighting occurred during or after precipitation, a supplemental Form BAF-12 is required within 7 business days.',
-  'Pallid Lurcher': 'Moderate threat. Entity is known to follow witnesses at a fixed distance without approach. Bureau advises varying your route home for a minimum of three days following contact. Standard monitoring applies.',
-  'Nocturid Vespera': 'Passive nocturnal genus. Confirmed presence in 38 states. Considered non-threatening unless provoked. Witness should note: direct eye contact during observation may cause temporary visual artifacts. This is not a cause for alarm.',
-};
+IMPORTANT: Your classification must feel tailored to the witness's actual account — the species name, threat level, and behavioral notes must clearly derive from their specific description, not generic responses.
 
-function deterministicSpecies(inputs) {
-  const key = inputs.location + inputs.time + inputs.description;
-  return SPECIES_TABLE[hash(key) % SPECIES_TABLE.length];
+Respond with ONLY a JSON object in exactly this format:
+{
+  "speciesName": "a made-up Latin-sounding or government-code species name that fits what was described",
+  "threatLevel": "LEVEL I — PASSIVE" | "LEVEL II — LOW" | "LEVEL III — MODERATE" | "LEVEL IV — ELEVATED" | "LEVEL V — CRITICAL",
+  "clearance": "UNCLASSIFIED" | "EYES ONLY" | "SECRET" | "TOP SECRET",
+  "behavioralNotes": "2-3 sentences of dry, bureaucratic field guide text that references specific details from the witness account. Use formal scientific language. No humor. No emoji.",
+  "imagePrompt": "a concise visual description of the creature for generating a pixel art illustration, based on the witness description"
+}`
+    },
+    {
+      role: 'user',
+      content: `WITNESS ACCOUNT:\n\nLocation: ${inputs.location}\n\nConditions: ${inputs.time}\n\nEntity description: ${inputs.description}`
+    }
+  ];
+
+  try {
+    const res = await fetch(AI_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slug: SLUG, messages, max_tokens: 400 })
+    });
+    if (!res.ok) throw new Error('http_' + res.status);
+    const data = await res.json();
+    const text = (data.content || '').trim();
+
+    // Extract JSON from the response
+    const jsonMatch = text.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) throw new Error('no_json');
+    const parsed = JSON.parse(jsonMatch[0]);
+
+    if (!parsed.speciesName || !parsed.threatLevel || !parsed.clearance || !parsed.behavioralNotes) {
+      throw new Error('incomplete_json');
+    }
+    return parsed;
+  } catch (_) {
+    // Deterministic fallback using hash of description
+    const h = hash(inputs.description);
+    const fallbackSpecies = [
+      { speciesName: 'Vorthulax Obscurus', threatLevel: 'LEVEL III — MODERATE', clearance: 'EYES ONLY', behavioralNotes: 'Entity documented in prior field reports. Exhibits territorial behavior consistent with witness account. Standard protocol: maintain 40-meter distance and file within 48 hours.' },
+      { speciesName: 'Hollowmaw Crepusculi', threatLevel: 'LEVEL V — CRITICAL', clearance: 'TOP SECRET', behavioralNotes: 'Critical classification. Bureau maintains active monitoring protocol for all confirmed sightings. Witness is advised to vacate the area immediately and not return within 72 hours.' },
+      { speciesName: 'Duskrender Ignoti', threatLevel: 'LEVEL IV — ELEVATED', clearance: 'SECRET', behavioralNotes: 'Rare genus with limited confirmed sightings in Bureau history. Full behavioral profile is still being developed. Elevated classification is precautionary pending further analysis.' },
+      { speciesName: 'Nocturid Vespera', threatLevel: 'LEVEL I — PASSIVE', clearance: 'UNCLASSIFIED', behavioralNotes: 'Passive classification. No recorded hostile incidents. Witness should note: direct eye contact during observation may cause temporary visual artifacts. This is not a cause for alarm.' },
+    ];
+    const fallback = fallbackSpecies[h % fallbackSpecies.length];
+    return { ...fallback, imagePrompt: inputs.description };
+  }
 }
 
-// ─── Image cache ──────────────────────────────────────────────────────────────
-// SVG fallback cryptid illustration
+// ─── Image generation ─────────────────────────────────────────────────────────
 const FALLBACK_SVG = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Crect width='240' height='240' fill='%23e4d8bf'/%3E%3Crect x='100' y='60' width='40' height='50' fill='%231a1410' rx='4'/%3E%3Crect x='90' y='75' width='14' height='14' fill='%23b01c1c' rx='2'/%3E%3Crect x='136' y='75' width='14' height='14' fill='%23b01c1c' rx='2'/%3E%3Crect x='85' y='110' width='70' height='70' fill='%231a1410' rx='2'/%3E%3Crect x='65' y='120' width='22' height='50' fill='%231a1410' rx='2'/%3E%3Crect x='153' y='120' width='22' height='50' fill='%231a1410' rx='2'/%3E%3Crect x='95' y='180' width='18' height='40' fill='%231a1410' rx='2'/%3E%3Crect x='127' y='180' width='18' height='40' fill='%231a1410' rx='2'/%3E%3Ctext x='120' y='232' font-family='monospace' font-size='8' fill='%236b5840' text-anchor='middle'%3EUNIDENTIFIED ENTITY%3C/text%3E%3C/svg%3E`;
 
-async function getImage(inputs, speciesName) {
-  const cacheKey = 'img_' + hash(JSON.stringify(inputs) + speciesName);
-  const cached = localStorage.getItem(cacheKey);
-  if (cached) return cached;
-
-  const prompt = `Pixel art illustration of a cryptid creature called "${speciesName}". Described as: ${inputs.description}. Seen at ${inputs.location} during ${inputs.time}. Style: chunky 16-bit pixel art, limited 8-color palette, dark creature on pale parchment background, field guide sketch quality, cartoonish but eerie. Square composition, centered subject, no text.`;
+async function getImage(imagePrompt, speciesName) {
+  const prompt = `Pixel art illustration of a cryptid creature called "${speciesName}". Visual description: ${imagePrompt}. Style: chunky 16-bit pixel art, limited 8-color palette, dark creature on pale parchment background, field guide sketch quality, slightly eerie. Square composition, centered subject, no text.`;
 
   try {
     const res = await fetch(IMAGE_ENDPOINT, {
@@ -72,41 +88,9 @@ async function getImage(inputs, speciesName) {
     });
     if (!res.ok) throw new Error('http_' + res.status);
     const data = await res.json();
-    const imageData = data.image || '';
-    if (imageData) {
-      try { localStorage.setItem(cacheKey, imageData); } catch (_) {}
-    }
-    return imageData || FALLBACK_SVG;
+    return data.image || FALLBACK_SVG;
   } catch (_) {
     return FALLBACK_SVG;
-  }
-}
-
-// ─── AI behavioral notes ──────────────────────────────────────────────────────
-async function generateBehavioralNotes(species, inputs) {
-  const messages = [
-    {
-      role: 'system',
-      content: 'You are a deadpan government field biologist writing a short behavioral assessment for a classified cryptid sighting report. Write 2-3 sentences in the style of a dry, bureaucratic field guide. Use formal scientific-sounding language. No humor, no emoji, no exclamation marks. Output only the field notes text, nothing else.'
-    },
-    {
-      role: 'user',
-      content: `Species: ${species.name}\nThreat: ${species.threat}\nLocation: ${inputs.location}\nTime: ${inputs.time}\nWitness description: ${inputs.description}`
-    }
-  ];
-
-  try {
-    const res = await fetch(AI_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ slug: SLUG, messages, max_tokens: 160 })
-    });
-    if (!res.ok) throw new Error('http_' + res.status);
-    const data = await res.json();
-    const text = (data.content || '').trim();
-    return text || BEHAVIORAL_FALLBACKS[species.name] || 'No additional field data available for this specimen. Standard monitoring protocols apply. Contact your regional BAF office for supplemental guidance.';
-  } catch (_) {
-    return BEHAVIORAL_FALLBACKS[species.name] || 'No additional field data available for this specimen. Standard monitoring protocols apply.';
   }
 }
 
@@ -115,11 +99,11 @@ function show(id) { document.getElementById(id).style.display = ''; }
 function hide(id) { document.getElementById(id).style.display = 'none'; }
 
 const LOADING_MESSAGES = [
-  'cross-referencing sighting parameters with restricted archives...',
+  'cross-referencing witness account with restricted archives...',
   'querying 1947 anomalous fauna database...',
+  'running taxonomic analysis on entity characteristics...',
+  'comparing account against 79 prior incident files...',
   'authenticating field classification credentials...',
-  'comparing witness account against 79 prior incident files...',
-  'running taxonomic analysis on entity description...',
 ];
 
 function beginForm() {
@@ -130,13 +114,11 @@ function beginForm() {
 async function submitForm(e) {
   e.preventDefault();
 
-  const location = document.getElementById('location').value;
-  const time = document.getElementById('time-of-day').value;
-  const description = document.getElementById('description').value;
+  const location = document.getElementById('location').value.trim();
+  const time = document.getElementById('time-of-day').value.trim();
+  const description = document.getElementById('description').value.trim();
 
-  // Validation
   if (!location || !time || !description) {
-    // Error message — human, not generic
     const existing = document.querySelector('.validation-error');
     if (existing) existing.remove();
     const err = document.createElement('span');
@@ -147,25 +129,34 @@ async function submitForm(e) {
   }
 
   const inputs = { location, time, description };
-  const species = deterministicSpecies(inputs);
 
   // Show loading
   hide('intake-form');
   show('loading-section');
 
-  // Cycle through loading messages
   const msgEl = document.getElementById('loading-msg');
   msgEl.textContent = LOADING_MESSAGES[hash(location + time) % LOADING_MESSAGES.length];
 
-  // Generate case number deterministically
+  // Cycle through loading messages while waiting
+  let msgIdx = 0;
+  const msgInterval = setInterval(() => {
+    msgIdx = (msgIdx + 1) % LOADING_MESSAGES.length;
+    msgEl.textContent = LOADING_MESSAGES[msgIdx];
+  }, 2500);
+
+  // Generate case number
   const caseNum = 'BAF-' + String(hash(location + time + description) % 90000 + 10000);
 
-  // Trigger AI and image requests in parallel (min 800ms loading display)
-  const [behavioralNotes, imageData] = await Promise.all([
-    generateBehavioralNotes(species, inputs),
-    getImage(inputs, species.name),
-    new Promise(r => setTimeout(r, 800))
+  // Classify and generate image (min 1200ms loading display)
+  const [classification] = await Promise.all([
+    classifySighting(inputs),
+    new Promise(r => setTimeout(r, 1200))
   ]);
+
+  clearInterval(msgInterval);
+
+  // Start image generation (non-blocking — will update when ready)
+  const imagePromise = getImage(classification.imagePrompt || description, classification.speciesName);
 
   // Populate report
   const today = new Date();
@@ -173,20 +164,21 @@ async function submitForm(e) {
 
   document.getElementById('report-date').textContent = dateStr;
   document.getElementById('report-case').textContent = caseNum;
-  document.getElementById('species-name').textContent = species.name;
-  document.getElementById('threat-level').textContent = species.threat;
-  document.getElementById('behavioral-notes').textContent = behavioralNotes;
-  document.getElementById('clearance-stamp').textContent = species.clearance;
+  document.getElementById('species-name').textContent = classification.speciesName;
+  document.getElementById('threat-level').textContent = classification.threatLevel;
+  document.getElementById('behavioral-notes').textContent = classification.behavioralNotes;
+  document.getElementById('clearance-stamp').textContent = classification.clearance;
 
-  // Show report
   hide('loading-section');
   show('report-section');
+  show('share');
+  document.getElementById('report-section').scrollIntoView({ behavior: 'smooth' });
 
-  // Load image asynchronously (report is already visible)
-  const imgEl = document.getElementById('cryptid-img');
-  const placeholder = document.getElementById('img-placeholder');
+  // Load image asynchronously (report already visible)
+  imagePromise.then(imageData => {
+    const imgEl = document.getElementById('cryptid-img');
+    const placeholder = document.getElementById('img-placeholder');
 
-  if (imageData && imageData !== FALLBACK_SVG) {
     imgEl.onload = () => {
       placeholder.style.display = 'none';
       imgEl.style.display = '';
@@ -197,19 +189,28 @@ async function submitForm(e) {
       imgEl.style.display = '';
     };
     imgEl.src = imageData;
-  } else {
-    imgEl.src = FALLBACK_SVG;
-    imgEl.onload = () => {
-      placeholder.style.display = 'none';
-      imgEl.style.display = '';
-    };
-  }
-
-  show('share');
-  document.getElementById('report-section').scrollIntoView({ behavior: 'smooth' });
+  });
 }
 
-function share() {
+function fileAnother() {
+  // Reset all sections
+  hide('report-section');
+  hide('share');
+  document.getElementById('location').value = '';
+  document.getElementById('time-of-day').value = '';
+  document.getElementById('description').value = '';
+  const existing = document.querySelector('.validation-error');
+  if (existing) existing.remove();
+  // Reset image
+  const imgEl = document.getElementById('cryptid-img');
+  imgEl.style.display = 'none';
+  imgEl.src = '';
+  document.getElementById('img-placeholder').style.display = '';
+  show('intake-form');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function shareReport() {
   if (navigator.share) {
     navigator.share({ title: document.title, url: location.href });
   } else {
